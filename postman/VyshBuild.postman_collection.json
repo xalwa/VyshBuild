@@ -1,0 +1,91 @@
+{
+  "info": {
+    "name": "ВышBuild",
+    "description": "Сначала проверьте доступность сервисов. В запросе сдачи вручную выберите файл.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "assignmentId",
+      "value": "hw3"
+    },
+    {
+      "key": "submissionId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "Доступность Gateway",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/health"
+      }
+    },
+    {
+      "name": "Доступность сервисов",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/health/services"
+      }
+    },
+    {
+      "name": "Сдать работу",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/submissions",
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "student",
+              "value": "Иванов",
+              "type": "text"
+            },
+            {
+              "key": "assignment_id",
+              "value": "{{assignmentId}}",
+              "type": "text"
+            },
+            {
+              "key": "file",
+              "type": "file",
+              "src": []
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.response.code === 201) {",
+              "  pm.collectionVariables.set('submissionId', pm.response.json().submission.submission_id);",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Отчёт по сдаче",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/submissions/{{submissionId}}/report"
+      }
+    },
+    {
+      "name": "Сводка по заданию",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/assignments/{{assignmentId}}/reports"
+      }
+    }
+  ]
+}

@@ -1,0 +1,32 @@
+services:
+  gateway:
+    build: .
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      STORE_URL: http://file-store:8081
+      ANALYSIS_URL: http://file-analysis:8082
+
+  file-store:
+    build:
+      context: .
+      dockerfile: cmd/file-store/Dockerfile
+    environment:
+      DATA_DIR: /data
+      TMPDIR: /data
+    volumes:
+      - submissions:/data
+
+  file-analysis:
+    build:
+      context: .
+      dockerfile: cmd/file-analysis/Dockerfile
+    environment:
+      DATA_DIR: /data
+      STORE_URL: http://file-store:8081
+    volumes:
+      - reports:/data
+
+volumes:
+  submissions:
+  reports:

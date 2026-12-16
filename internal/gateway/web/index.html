@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ВышBuild</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font: 16px/1.5 system-ui, sans-serif; background: #edf2f6; color: #142a39; margin: 0; }
+    main { max-width: 860px; padding: 32px 16px; margin: auto; }
+    h1 { margin: 0; font-size: 2rem; }
+    h2 { font-size: 1.15rem; margin: 0 0 14px; }
+    p { margin: 8px 0; }
+    header { margin-bottom: 20px; }
+    section { background: white; border: 1px solid #d5e0e7; border-radius: 12px; padding: 20px; margin-top: 16px; }
+    form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 12px; align-items: end; }
+    label { display: grid; gap: 4px; min-width: 0; }
+    input, button { font: inherit; border-radius: 7px; min-width: 0; }
+    input { width: 100%; padding: 8px; border: 1px solid #8398a7; }
+    button { padding: 8px 14px; color: white; background: #174e70; border: 1px solid #174e70; cursor: pointer; justify-self: start; }
+    button:disabled { opacity: .6; cursor: wait; }
+    :focus-visible { outline: 3px solid #1c6da1; outline-offset: 3px; }
+    .note { color: #4a606f; font-size: .9rem; }
+    .error { color: #9c201b; }
+    details { margin-top: 10px; padding: 10px 12px; border: 1px solid #d5e0e7; border-radius: 7px; }
+    summary { cursor: pointer; font-weight: 600; }
+    summary, p, li { overflow-wrap: anywhere; }
+    .passed { color: #136041; }
+    .failed { color: #9c201b; }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>ВышBuild</h1>
+    <p>Сдача домашних работ и проверка структуры проекта</p>
+  </header>
+  <section>
+    <h2>Сдать работу</h2>
+    <form id="submit-form">
+      <label>Студент<input name="student" required placeholder="Имя и фамилия"></label>
+      <label>Задание<input name="assignment_id" required placeholder="hw3"></label>
+      <label>Файл<input name="file" type="file" required></label>
+      <button>Отправить на проверку</button>
+    </form>
+    <p class="note">До 16 МиБ. Поддерживаются ZIP и отдельные исходники.</p>
+    <div id="submitted" aria-live="polite"></div>
+  </section>
+  <section>
+    <h2>Сводка по заданию</h2>
+    <form id="summary-form">
+      <label>Задание<input name="assignment_id" required placeholder="hw3"></label>
+      <button>Показать сдачи</button>
+    </form>
+    <div id="summary" aria-live="polite"></div>
+  </section>
+</main>
+<script>
+  const labels = {
+    PASSED: "Проверка пройдена",
+    FAILED: "Проверка не пройдена",
+    NOT_CHECKED: "Отчёта пока нет"
+  };
+  function add(parent, tag, text, className = "") {
+    const node = document.createElement(tag);
+    node.textContent = text;
+    if (className) node.className = className;
+    parent.append(node);
+    return node;
+  }
+  function showResult(parent, row, open = false) {
+    const details = add(parent, "details", "");
+    details.open = open;
+    const sub = row.submission;
+    add(details, "summary", sub.student + " · " + (labels[row.status] || row.status), row.status.toLowerCase());
+    add(details, "p", sub.filename + " · " + sub.size_bytes + " байт");
+    add(details, "p", "Сдача " + sub.submission_id + " · " + new Date(sub.submitted_at).toLocaleString("ru-RU"), "note");
+    if (row.report) {
+      add(details, "p", "Тип проекта — " + row.report.project_type);
+      const checks = add(details, "ul", "");
+      for (const check of row.report.checks) {
+        add(checks, "li", (check.passed ? "✓ " : "✗ ") + check.detail, check.passed ? "passed" : "failed");
+      }
+    }
+  }
+  async function fetchJSON(url, options) {
+    const response = await fetch(url, options);
+    const value = await response.json();
+    if (!response.ok) {
+      let message = value.error || "Ошибка HTTP " + response.status;
+      if (value.submission_id) message += " ID сдачи: " + value.submission_id;
+      throw new Error(message);
+    }
+    return value;
+  }
+  function bind(formID, outputID, run) {
+    const form = document.getElementById(formID);
+    const output = document.getElementById(outputID);
+    const button = form.querySelector("button");
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+      button.disabled = true;
+      output.textContent = "Выполняется запрос…";
+      try {
+        await run(new FormData(form), output);
+      } catch (error) {
+        output.replaceChildren();
+        add(output, "p", error.message, "error");
+      } finally {
+        button.disabled = false;
+      }
+    });
+  }
+  bind("submit-form", "submitted", async (form, output) => {
+    const file = form.get("file");
+    if (file.size > 16 * 1024 * 1024) throw new Error("Максимальный размер файла — 16 МиБ");
+    const result = await fetchJSON("/submissions", {method: "POST", body: form});
+    output.replaceChildren();
+    showResult(output, result, true);
+    document.querySelector("#summary-form input").value = result.submission.assignment_id;
+  });
+  bind("summary-form", "summary", async (form, output) => {
+    const id = encodeURIComponent(form.get("assignment_id").trim());
+    if (!id) throw new Error("Укажи идентификатор задания");
+    const result = await fetchJSON("/assignments/" + id + "/reports");
+    output.replaceChildren();
+    add(output, "p", "Всего " + result.total + " · Прошли " + result.passed +
+      " · Не прошли " + result.failed + " · Без отчёта " + result.not_checked);
+    for (const row of result.results) showResult(output, row);
+  });
+</script>
+</body>
+</html>
